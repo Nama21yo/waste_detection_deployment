@@ -1,0 +1,7 @@
+model_config_list: {
+  config: {
+    name: "trash_detector",
+    base_path: "/models/trash_detector",
+    model_platform: "tensorflow"
+  }
+}
