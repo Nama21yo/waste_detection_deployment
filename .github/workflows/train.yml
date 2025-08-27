@@ -1,0 +1,90 @@
+name: Model Training Pipeline
+
+on:
+  schedule:
+    - cron: "0 2 * * 0" # Weekly on Sunday at 2 AM
+  workflow_dispatch:
+    inputs:
+      force_deploy:
+        description: "Force deployment even if accuracy gate fails"
+        required: false
+        default: "false"
+
+env:
+  MODEL_NAME: trash_detector
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  train-and-validate:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r api/requirements.txt
+          pip install tensorflow pandas scikit-learn
+
+      - name: Download training data
+        run: |
+          # Add your data download logic here
+          # This could be from S3, GCS, or another source
+          mkdir -p data
+          echo "Downloading training data..."
+
+      - name: Train model
+        run: |
+          python scripts/train.py --config config/train_config.json
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+
+      - name: Test model accuracy
+        id: accuracy_test
+        run: |
+          # Run accuracy validation
+          python scripts/validate.py --model-path models/trash_detector/latest
+          echo "accuracy_passed=$?" >> $GITHUB_OUTPUT
+
+      - name: Build and push Docker image
+        if: steps.accuracy_test.outputs.accuracy_passed == '0' || github.event.inputs.force_deploy == 'true'
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: docker/Dockerfile.serving
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+
+      - name: Deploy to staging
+        if: steps.accuracy_test.outputs.accuracy_passed == '0' || github.event.inputs.force_deploy == 'true'
+        run: |
+          python scripts/deploy.py --version latest --environment staging
+
+      - name: Run integration tests
+        if: steps.accuracy_test.outputs.accuracy_passed == '0' || github.event.inputs.force_deploy == 'true'
+        run: |
+          python -m pytest tests/ -v
+
+      - name: Deploy to production
+        if: steps.accuracy_test.outputs.accuracy_passed == '0'
+        run: |
+          python scripts/deploy.py --version latest --environment production
+
+      - name: Notify deployment status
+        uses: 8398a7/action-slack@v3
+        with:
+          status: ${{ job.status }}
+          text: |
+            Model training and deployment completed!
+            Status: ${{ job.status }}
+            Accuracy Gate: ${{ steps.accuracy_test.outputs.accuracy_passed == '0' && 'PASSED' || 'FAILED' }}
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}

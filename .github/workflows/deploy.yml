@@ -1,0 +1,68 @@
+name: Manual Deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Model version to deploy"
+        required: true
+        default: "latest"
+      environment:
+        description: "Deployment environment"
+        required: true
+        default: "staging"
+        type: choice
+        options:
+          - staging
+          - production
+      canary_percent:
+        description: "Canary deployment percentage (0 for full deployment)"
+        required: false
+        default: "0"
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          pip install docker requests
+
+      - name: Deploy model
+        run: |
+          if [ "${{ github.event.inputs.canary_percent }}" != "0" ]; then
+            python scripts/deploy.py --version ${{ github.event.inputs.version }} \
+                                     --canary ${{ github.event.inputs.canary_percent }} \
+                                     --environment ${{ github.event.inputs.environment }}
+          else
+            python scripts/deploy.py --version ${{ github.event.inputs.version }} \
+                                     --environment ${{ github.event.inputs.environment }}
+          fi
+
+      - name: Health check
+        run: |
+          sleep 30  # Wait for deployment
+          curl -f http://localhost:8000/health || exit 1
+
+      - name: Notify deployment
+        uses: 8398a7/action-slack@v3
+        with:
+          status: ${{ job.status }}
+          text: |
+            Manual deployment completed!
+            Version: ${{ github.event.inputs.version }}
+            Environment: ${{ github.event.inputs.environment }}
+            Canary: ${{ github.event.inputs.canary_percent }}%
+            Status: ${{ job.status }}
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
