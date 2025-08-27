@@ -1,0 +1,17 @@
+{
+  "data": {
+    "annotation_file": "data/meta_df.csv",
+    "image_directory": "data/images"
+  },
+  "training": {
+    "batch_size": 32,
+    "epochs": 20,
+    "learning_rate": 0.001
+  },
+  "validation": {
+    "min_accuracy": 0.5
+  },
+  "notifications": {
+    "webhook_url": "https://hooks.slack.com/services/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"
+  }
+}
