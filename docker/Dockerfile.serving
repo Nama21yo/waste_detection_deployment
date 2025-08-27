@@ -1,0 +1,22 @@
+FROM tensorflow/serving:latest
+
+# Copy model files
+COPY models/ /models/
+
+# Copy model configuration
+COPY config/model_config.pbtxt /models/model_config.pbtxt
+
+# Set environment variables
+ENV MODEL_NAME=trash_detector
+ENV MODEL_BASE_PATH=/models/trash_detector
+
+# Expose ports
+EXPOSE 8501 8500
+
+# Start TensorFlow Serving
+CMD ["tensorflow_model_server", \
+     "--model_config_file=/models/model_config.pbtxt", \
+     "--model_config_file_poll_wait_seconds=60", \
+     "--allow_version_labels=true", \
+     "--rest_api_port=8501", \
+     "--grpc_port=8500"]

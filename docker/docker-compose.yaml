@@ -1,0 +1,67 @@
+version: "3.8"
+
+services:
+  tf-serving:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.serving
+    ports:
+      - "8501:8501"
+      - "8500:8500"
+    volumes:
+      - ../models:/models
+      - ../config:/config
+    environment:
+      - MODEL_NAME=trash_detector
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "curl",
+          "-f",
+          "http://localhost:8501/v1/models/trash_detector/metadata",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  api-gateway:
+    build:
+      context: ../api
+      dockerfile: ../docker/Dockerfile.api
+    ports:
+      - "8000:8000" # Changed from 5000 to 8000 for FastAPI
+    environment:
+      - TF_SERVING_URL=http://tf-serving:8501
+      - SECRET_KEY=your-secret-key-change-in-production
+    depends_on:
+      - tf-serving
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  prometheus:
+    image: prom/prometheus:latest
+    ports:
+      - "9090:9090"
+    volumes:
+      - ../config/prometheus.yml:/etc/prometheus/prometheus.yml
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.console.libraries=/etc/prometheus/console_libraries"
+      - "--web.console.templates=/etc/prometheus/consoles"
+
+  grafana:
+    image: grafana/grafana:latest
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    volumes:
+      - grafana-storage:/var/lib/grafana
+
+volumes:
+  grafana-storage:
